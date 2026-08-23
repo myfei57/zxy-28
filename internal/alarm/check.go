@@ -15,7 +15,6 @@ type Checker struct {
 	rules   *gas.RuleService
 	alarms  *Registry
 	service *Service
-	cache   map[string]float64
 }
 
 // NewChecker wires the evaluation path.
@@ -26,20 +25,13 @@ func NewChecker(
 	alarms *Registry,
 	service *Service,
 ) *Checker {
-	c := &Checker{
+	return &Checker{
 		sensors: sensors,
 		status:  status,
 		rules:   rules,
 		alarms:  alarms,
 		service: service,
-		cache:   map[string]float64{},
 	}
-	for _, rule := range rules.All() {
-		if rule.Effective {
-			c.cache[rule.MineID+"/"+rule.Kind] = rule.Threshold
-		}
-	}
-	return c
 }
 
 // Check evaluates a reading and returns the created alarm, or nil when the
@@ -49,32 +41,29 @@ func (c *Checker) Check(sensorID string, reading gas.Reading) (*Alarm, error) {
 	if !ok {
 		return nil, gas.ErrSensorNotFound
 	}
+	// Evaluate against the currently effective threshold only. Caching the
+	// threshold across rule publishes would judge fresh readings against a
+	// superseded version and miss over-limit alarms.
 	rule, ok := c.rules.Current(sensor.MineID, sensor.Kind)
 	if !ok {
 		return nil, gas.ErrNoRule
 	}
-	threshold, ok := c.cache[sensor.MineID+"/"+sensor.Kind]
-	if !ok {
-		return nil, gas.ErrNoRule
-	}
-	if reading.Value <= threshold {
+	if reading.Value <= rule.Threshold {
 		return nil, nil
 	}
-	verdict := rule
-	verdict.Threshold = threshold
 	record := gas.ExceedRecord{
 		ID:          uuid.NewString(),
 		SensorID:    sensorID,
 		Seq:         reading.Seq,
 		At:          reading.At,
 		Value:       reading.Value,
-		Threshold:   threshold,
+		Threshold:   rule.Threshold,
 		RuleVersion: rule.Version,
 	}
 	if err := c.status.SetState(sensorID, gas.StatusOverLimit, record); err != nil {
 		return nil, err
 	}
-	alarm, err := c.alarms.Create(sensor, reading, verdict)
+	alarm, err := c.alarms.Create(sensor, reading, rule)
 	if err != nil {
 		return nil, err
 	}
