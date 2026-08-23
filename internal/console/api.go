@@ -53,19 +53,16 @@ type Deps struct {
 
 // Server is the console HTTP server.
 type Server struct {
-	deps     Deps
-	router   http.Handler
-	snapshot map[string]string
+	deps   Deps
+	router http.Handler
 }
 
-// New builds the console handler and captures the personnel presence
-// snapshot used by the dashboard pages.
+// New builds the console HTTP handler.
 func New(deps Deps) http.Handler {
 	if deps.Clock == nil {
 		deps.Clock = time.Now
 	}
 	s := &Server{deps: deps}
-	s.snapshot = deps.States.Snapshot()
 	s.routes()
 	return s.router
 }
@@ -86,8 +83,8 @@ func (s *Server) handleListPersons(w http.ResponseWriter, r *http.Request) {
 	}
 	states := make([]personnel.PersonState, 0, len(persons))
 	for _, person := range persons {
-		state, ok := s.snapshot[person.ID]
-		if !ok {
+		state, err := s.deps.States.Current(person.ID)
+		if err != nil {
 			state = personnel.StateSurface
 		}
 		states = append(states, personnel.PersonState{Person: person, State: state})
