@@ -20,17 +20,21 @@ func NewBuilder(reports *ReportRegistry, files *FileWriter, windows *WindowServi
 }
 
 // Build creates a draft report, writes its file durably and only then marks
-// it generated.
+// it generated. The generated marker is never persisted before the file is
+// on disk, so a failed write leaves the report in draft rather than
+// advertising a generated report with no (or partial) file behind it.
 func (b *Builder) Build(mineID, shift string, at time.Time) (ShiftReport, error) {
 	report, err := b.reports.Create(mineID, shift, at)
 	if err != nil {
 		return ShiftReport{}, err
 	}
-	if _, err := b.reports.MarkGenerated(report.ID, ""); err != nil {
+	content := b.compose(report, b.windows.List(mineID, shift))
+	path, err := b.files.Write(report.ID, content)
+	if err != nil {
 		return ShiftReport{}, err
 	}
-	content := b.compose(report, b.windows.List(mineID, shift))
-	if _, err := b.files.Write(report.ID, content); err != nil {
+	report, err = b.reports.MarkGenerated(report.ID, path)
+	if err != nil {
 		return ShiftReport{}, err
 	}
 	return report, nil
