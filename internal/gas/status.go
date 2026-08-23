@@ -33,10 +33,14 @@ func (s *StatusService) SetState(sensorID, status string, record ExceedRecord) e
 		}
 	}
 	if status == StatusOverLimit {
-		if err := s.sensors.SetStatus(sensorID, status); err != nil {
+		// Persist the over-limit record first; only once it is safely on
+		// disk do we flip the sensor status. If the record write fails the
+		// status stays normal, and if the status write fails afterwards the
+		// orphaned record is harmless evidence rather than a missing one.
+		if err := s.records.Write(record); err != nil {
 			return err
 		}
-		if err := s.records.Write(record); err != nil {
+		if err := s.sensors.SetStatus(sensorID, status); err != nil {
 			return err
 		}
 		return nil
