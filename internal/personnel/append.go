@@ -56,18 +56,20 @@ func (a *Appender) Locate(personID string, at time.Time, zone string) (Location,
 	return a.writeLoc(person, at, zone, audit.KindLocation)
 }
 
-// AppendEntry records the entry location, reserves a quota slot and flips the
-// miner to underground only after the location is durable.
+// AppendEntry rejects over-capacity entries up front, records the entry
+// location, then reserves a quota slot and flips the miner to underground only
+// after the location is durable. The capacity check runs before the location
+// write so an over-quota record never lands on disk.
 func (a *Appender) AppendEntry(personID string, at time.Time) (Location, error) {
 	person, ok := a.people.Get(personID)
 	if !ok {
 		return Location{}, ErrPersonNotFound
 	}
-	loc, err := a.writeLoc(person, at, "井口", audit.KindEntry)
-	if err != nil {
+	if err := a.quota.Check(person.MineID); err != nil {
 		return Location{}, err
 	}
-	if err := a.quota.Check(person.MineID); err != nil {
+	loc, err := a.writeLoc(person, at, "井口", audit.KindEntry)
+	if err != nil {
 		return Location{}, err
 	}
 	if err := a.quota.AddUsed(person.MineID, 1); err != nil {
