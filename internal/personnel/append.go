@@ -97,10 +97,10 @@ func (a *Appender) writeLoc(person Person, at time.Time, zone, kind string) (Loc
 	if err != nil {
 		return Location{}, err
 	}
-	if err := a.cursor.Advance(person.ID, seq); err != nil {
+	if err := a.locations.AppendLine(locationFile, string(line)); err != nil {
 		return Location{}, err
 	}
-	if err := a.locations.AppendLine(locationFile, string(line)); err != nil {
+	if err := a.cursor.Advance(person.ID, seq); err != nil {
 		return Location{}, err
 	}
 	if err := a.audit.Record(kind, person.ID, true, zone); err != nil {
